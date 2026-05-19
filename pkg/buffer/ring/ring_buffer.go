@@ -130,7 +130,7 @@ func (rb *Buffer) Discard(n int) (discarded int, err error) {
 
 	discarded = rb.Buffered()
 	if n < discarded {
-		rb.r = (rb.r + n) % rb.size
+		rb.r = (rb.r + n) & (rb.size - 1)
 		return n, nil
 	}
 	rb.Reset()
@@ -183,7 +183,7 @@ func (rb *Buffer) Read(p []byte) (n int, err error) {
 		c2 := n - c1
 		copy(p[c1:], rb.buf[:c2])
 	}
-	rb.r = (rb.r + n) % rb.size
+	rb.r = (rb.r + n) & (rb.size - 1)
 	if rb.r == rb.w {
 		rb.Reset()
 	}
@@ -317,25 +317,15 @@ func (rb *Buffer) WriteString(s string) (int, error) {
 func (rb *Buffer) Bytes() []byte {
 	if rb.isEmpty {
 		return nil
-	} else if rb.w == rb.r {
-		var bb []byte
-		bb = append(bb, rb.buf[rb.r:]...)
-		bb = append(bb, rb.buf[:rb.w]...)
-		return bb
 	}
-
-	var bb []byte
+	bb := make([]byte, 0, rb.Buffered())
 	if rb.w > rb.r {
-		bb = append(bb, rb.buf[rb.r:rb.w]...)
-		return bb
+		return append(bb, rb.buf[rb.r:rb.w]...)
 	}
-
 	bb = append(bb, rb.buf[rb.r:]...)
-
 	if rb.w != 0 {
 		bb = append(bb, rb.buf[:rb.w]...)
 	}
-
 	return bb
 }
 
@@ -353,7 +343,7 @@ func (rb *Buffer) ReadFrom(r io.Reader) (n int64, err error) {
 				panic("RingBuffer.ReadFrom: reader returned negative count from Read")
 			}
 			rb.isEmpty = false
-			rb.w = (rb.w + m) % rb.size
+			rb.w = (rb.w + m) & (rb.size - 1)
 			n += int64(m)
 			if err == io.EOF {
 				return n, nil
@@ -365,7 +355,7 @@ func (rb *Buffer) ReadFrom(r io.Reader) (n int64, err error) {
 			if m < 0 {
 				panic("RingBuffer.ReadFrom: reader returned negative count from Read")
 			}
-			rb.w = (rb.w + m) % rb.size
+			rb.w = (rb.w + m) & (rb.size - 1)
 			n += int64(m)
 			if err == io.EOF {
 				return n, nil
@@ -379,7 +369,7 @@ func (rb *Buffer) ReadFrom(r io.Reader) (n int64, err error) {
 				panic("RingBuffer.ReadFrom: reader returned negative count from Read")
 			}
 			rb.isEmpty = false
-			rb.w = (rb.w + m) % rb.size
+			rb.w = (rb.w + m) & (rb.size - 1)
 			n += int64(m)
 			if err == io.EOF {
 				return n, nil
@@ -422,7 +412,7 @@ func (rb *Buffer) WriteTo(w io.Writer) (int64, error) {
 		if m > n {
 			panic("RingBuffer.WriteTo: invalid Write count")
 		}
-		rb.r = (rb.r + m) % rb.size
+		rb.r = (rb.r + m) & (rb.size - 1)
 		if rb.r == rb.w {
 			rb.Reset()
 		}
@@ -441,7 +431,7 @@ func (rb *Buffer) WriteTo(w io.Writer) (int64, error) {
 	if m > c1 {
 		panic("RingBuffer.WriteTo: invalid Write count")
 	}
-	rb.r = (rb.r + m) % rb.size
+	rb.r = (rb.r + m) & (rb.size - 1)
 	if err != nil {
 		return int64(m), err
 	}
@@ -501,11 +491,17 @@ func (rb *Buffer) grow(newCap int) {
 				for 0 < n && n < newCap {
 					n += n / 4
 				}
-				// The n calculation doesn't overflow, set n to newCap.
+				// Round up to the next power-of-two so rb.size stays a
+				// power-of-two in all growth paths, enabling the bitwise-AND
+				// wrap-around optimisation used throughout this file.
 				if n > 0 {
-					newCap = n
+					newCap = math.CeilToPowerOfTwo(n)
 				}
 			}
+		} else {
+			// newCap exceeds double the current size; round up to the next
+			// power-of-two to preserve the invariant.
+			newCap = math.CeilToPowerOfTwo(newCap)
 		}
 	}
 	newBuf := bsPool.Get(newCap)

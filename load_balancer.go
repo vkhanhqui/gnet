@@ -17,6 +17,7 @@ package gnet
 import (
 	"hash/crc32"
 	"net"
+	"sync/atomic"
 
 	"github.com/panjf2000/gnet/v2/pkg/bs"
 )
@@ -103,9 +104,11 @@ func (lb *baseLoadBalancer) len() int {
 // ==================================== Implementation of Round-Robin load-balancer ====================================
 
 // next returns the eligible event-loop based on Round-Robin algorithm.
+// atomic.AddUint64 prevents a data race when Engine.Register() and the
+// acceptor goroutine both call next() concurrently.
 func (lb *roundRobinLoadBalancer) next(_ net.Addr) (el *eventloop) {
-	el = lb.eventLoops[lb.nextIndex%uint64(lb.size)]
-	lb.nextIndex++
+	idx := atomic.AddUint64(&lb.nextIndex, 1) - 1
+	el = lb.eventLoops[idx%uint64(lb.size)]
 	return
 }
 
