@@ -320,6 +320,9 @@ func (el *eventloop) write(c *conn) error {
 	)
 loop:
 	iov, _ := c.outboundBuffer.Peek(-1)
+	if len(iov) == 0 {
+		return nil
+	}
 	if len(iov) > 1 {
 		if len(iov) > iovMax {
 			iov = iov[:iovMax]

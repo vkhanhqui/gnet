@@ -20,11 +20,14 @@ import (
 )
 
 // BytesToString converts byte slice to a string without any memory allocation.
+// The caller must not modify b while the returned string is in use.
 func BytesToString(b []byte) string {
 	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 
 // StringToBytes converts string to a byte slice without any memory allocation.
+// The returned slice aliases s's backing array and must never be modified;
+// writing to it causes undefined behaviour because strings are immutable in Go.
 func StringToBytes(s string) []byte {
 	return unsafe.Slice(unsafe.StringData(s), len(s))
 }
