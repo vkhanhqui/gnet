@@ -170,10 +170,13 @@ func TestRingBufferGrow(t *testing.T) {
 	n, err = rb.Write(newData)
 	assert.NoError(t, err)
 	assert.EqualValues(t, bufferGrowThreshold/2+1, n)
-	assert.EqualValues(t, 1.25*(1.25*bufferGrowThreshold), rb.Cap())
-	assert.EqualValues(t, 1.25*(1.25*bufferGrowThreshold), rb.Len())
+	// grow() rounds the 25%-growth result (6400) up to the next power-of-two (8192)
+	// so that rb.size is always a power-of-two and bitwise-AND wrapping is valid.
+	wantCap := 8192
+	assert.EqualValues(t, wantCap, rb.Cap())
+	assert.EqualValues(t, wantCap, rb.Len())
 	assert.EqualValues(t, 1.5*bufferGrowThreshold+1, rb.Buffered())
-	assert.EqualValues(t, 1.25*(1.25*bufferGrowThreshold)-rb.Buffered(), rb.Available())
+	assert.EqualValues(t, wantCap-rb.Buffered(), rb.Available())
 	assert.EqualValues(t, append(data, newData...), rb.Bytes())
 }
 

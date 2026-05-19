@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>gnet — Architecture Visualizer</title>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0d1117;color:#c9d1d9;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── Header ── */
+header{background:#161b22;border-bottom:1px solid #30363d;padding:10px 18px;display:flex;align-items:center;gap:16px;flex-shrink:0;z-index:10}
+header h1{font-size:16px;font-weight:700;color:#f0f6fc;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.badge{background:#1f6feb;color:#fff;font-size:10px;padding:2px 7px;border-radius:10px;font-weight:600;letter-spacing:.03em}
+.tab-group{display:flex;gap:3px;background:#0d1117;border:1px solid #30363d;border-radius:7px;padding:3px}
+.tab-btn{background:none;border:none;color:#8b949e;padding:5px 13px;border-radius:5px;cursor:pointer;font-size:12px;transition:all .15s;white-space:nowrap}
+.tab-btn.active{background:#21262d;color:#e6edf3;font-weight:600}
+.tab-btn:hover:not(.active){color:#c9d1d9}
+.header-hint{margin-left:auto;font-size:11px;color:#484f58;white-space:nowrap}
+
+/* ── Layout ── */
+.main{display:flex;flex:1;overflow:hidden}
+
+/* ── Sidebar ── */
+.sidebar{width:260px;background:#161b22;border-right:1px solid #30363d;overflow-y:auto;flex-shrink:0;display:flex;flex-direction:column}
+.sidebar-block{padding:14px;border-bottom:1px solid #21262d}
+.sidebar-block h3{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#8b949e;margin-bottom:10px}
+.legend-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;cursor:default}
+.legend-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.legend-count{margin-left:auto;font-size:11px;color:#484f58}
+#info-block{display:none}
+.info-name{font-size:14px;font-weight:700;color:#f0f6fc;margin-bottom:6px;line-height:1.3}
+.info-cat{display:inline-block;font-size:10px;padding:2px 8px;border-radius:10px;margin-bottom:10px;font-weight:600}
+.info-desc{font-size:12px;line-height:1.65;color:#8b949e;margin-bottom:12px}
+.info-files{font-size:11px;display:flex;flex-wrap:wrap;gap:4px}
+.file-tag{background:#21262d;border:1px solid #30363d;border-radius:4px;padding:2px 6px;font-family:'SFMono-Regular',Consolas,monospace;color:#79c0ff}
+.info-deps{margin-top:10px}
+.info-deps h4{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#8b949e;margin-bottom:6px}
+.dep-chip{display:inline-block;background:#161b22;border:1px solid #30363d;border-radius:4px;padding:2px 6px;margin:2px;font-size:11px;color:#c9d1d9}
+
+/* ── Graph area ── */
+.graph-area{flex:1;position:relative;overflow:hidden}
+svg#graph{width:100%;height:100%;cursor:grab}
+svg#graph:active{cursor:grabbing}
+
+/* ── Controls ── */
+.controls{position:absolute;bottom:14px;right:14px;display:flex;flex-direction:column;gap:4px}
+.ctrl-btn{background:#161b22;border:1px solid #30363d;color:#c9d1d9;width:30px;height:30px;border-radius:6px;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;transition:background .15s;line-height:1}
+.ctrl-btn:hover{background:#21262d;color:#f0f6fc}
+.hint-bar{position:absolute;bottom:14px;left:14px;font-size:11px;color:#30363d}
+
+/* ── Tooltip ── */
+#tooltip{position:absolute;background:#1c2128;border:1px solid #30363d;border-radius:7px;padding:8px 11px;font-size:11.5px;line-height:1.55;pointer-events:none;opacity:0;transition:opacity .12s;max-width:210px;z-index:200;color:#c9d1d9}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>
+      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+    </svg>
+    gnet Architecture
+    <span class="badge">v2</span>
+  </h1>
+  <div class="tab-group">
+    <button class="tab-btn active" id="tab-modules" onclick="switchTab('modules')">Module Graph</button>
+    <button class="tab-btn"        id="tab-flow"    onclick="switchTab('flow')">Request Flow</button>
+  </div>
+  <div class="header-hint">Drag nodes &nbsp;·&nbsp; Scroll to zoom &nbsp;·&nbsp; Click for details</div>
+</header>
+
+<div class="main">
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-block">
+      <h3>Categories</h3>
+      <div id="legend"></div>
+    </div>
+    <div class="sidebar-block" id="info-block">
+      <h3>Selected</h3>
+      <div id="info-panel"></div>
+    </div>
+  </div>
+
+  <div class="graph-area">
+    <svg id="graph"></svg>
+    <div class="controls">
+      <button class="ctrl-btn" title="Zoom in"  onclick="zoomIn()">+</button>
+      <button class="ctrl-btn" title="Zoom out" onclick="zoomOut()">−</button>
+      <button class="ctrl-btn" title="Fit view" onclick="resetView()" style="font-size:11px">⊙</button>
+    </div>
+    <div class="hint-bar" id="hint-bar">Drag to pan · Scroll to zoom · Click a node for details</div>
+    <div id="tooltip"></div>
+  </div>
+</div>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// DATA
+// ═══════════════════════════════════════════════════════════════
+
+const CAT = {
+  core:     { color: '#58a6ff', label: 'Core Engine'   },
+  buffer:   { color: '#3fb950', label: 'Buffer'        },
+  netio:    { color: '#f78166', label: 'Network I/O'   },
+  pool:     { color: '#d29922', label: 'Object Pool'   },
+  util:     { color: '#bc8cff', label: 'Utility'       },
+  internal: { color: '#e3b341', label: 'Internal'      },
+};
+
+const MODULES = [
+  { id:'gnet',       label:'gnet',              cat:'core',
+    desc:'Main public API. Exposes Run(), Stop(), Engine, EventHandler, Conn, Reader, Writer, Socket interfaces, and the Action enum (None/Close/Shutdown).',
+    files:['gnet.go','options.go','context.go','load_balancer.go'] },
+  { id:'engine',     label:'engine',            cat:'core',
+    desc:'Wires all subsystems: creates listeners, spawns event-loops, starts the acceptor, and drives graceful shutdown via Engine.Stop(ctx).',
+    files:['engine_unix.go','engine_windows.go'] },
+  { id:'eventloop',  label:'eventloop',         cat:'core',
+    desc:'Single-goroutine I/O reactor. Polls epoll/kqueue, fires OnOpen/OnTraffic/OnClose callbacks, and flushes write buffers without spawning extra goroutines.',
+    files:['eventloop_unix.go','reactor_default.go','reactor_ultimate.go'] },
+  { id:'acceptor',   label:'acceptor',          cat:'core',
+    desc:'Calls accept() on the listening socket, wraps each fd in a conn struct, and routes it to an event-loop via the load balancer.',
+    files:['acceptor_unix.go','acceptor_windows.go'] },
+  { id:'lb',         label:'load_balancer',     cat:'core',
+    desc:'Three strategies: RoundRobin (atomic cycle), LeastConnections (O(n) scan), SourceAddrHash (CRC-32 of remote address).',
+    files:['load_balancer.go'] },
+  { id:'conn',       label:'connection',        cat:'core',
+    desc:'Per-connection state: fd, GFD, inbound RingBuffer, outbound ElasticBuffer, user context slot, poll attachment. Implements Conn/Reader/Writer/Socket.',
+    files:['connection_unix.go','conn_matrix.go','conn_map.go'] },
+  { id:'client',     label:'client',            cat:'core',
+    desc:'Event-driven outbound client. Dials remote endpoints and registers them into the same event-loop machinery as server connections.',
+    files:['client_unix.go','client_windows.go'] },
+  { id:'listener',   label:'listener',          cat:'core',
+    desc:'Binds TCP/UDP/Unix addresses, sets socket options (SO_REUSEPORT, etc.), and hands the listening fd to the acceptor and engine.',
+    files:['listener_unix.go','listener_windows.go'] },
+
+  { id:'netpoll',    label:'pkg/netpoll',       cat:'netio',
+    desc:'Thin wrapper around epoll (Linux) and kqueue (macOS/*BSD). Manages PollAttachment structs that map fds to callbacks and supports edge/level-triggered modes.',
+    files:['pkg/netpoll/poller_epoll_*.go','pkg/netpoll/poller_kqueue.go'] },
+  { id:'pkgio',      label:'pkg/io',            cat:'netio',
+    desc:'Writev / readv syscall wrappers. Batches multiple outbound byte-slices into a single syscall via scatter-gather I/O.',
+    files:['pkg/io/io_linux.go','pkg/io/io_bsd.go'] },
+  { id:'socket',     label:'pkg/socket',        cat:'netio',
+    desc:'Socket option helpers: TCP_NODELAY, SO_KEEPALIVE, SO_REUSEPORT/ADDR, send/recv buffer sizes, linger. Platform-specific implementations.',
+    files:['pkg/socket/'] },
+
+  { id:'ring',       label:'pkg/buffer/ring',   cat:'buffer',
+    desc:'Fixed-capacity circular byte buffer used as the per-connection inbound buffer. Size is always a power-of-two; pointer wrap uses bitwise AND (no division).',
+    files:['pkg/buffer/ring/ring_buffer.go'] },
+  { id:'elastic',    label:'pkg/buffer/elastic',cat:'buffer',
+    desc:'Auto-growing outbound buffer. A static RingBuffer handles small bursts; a linked-list absorbs overflow. Minimises copying and memory waste.',
+    files:['pkg/buffer/elastic/elastic_ring_list_buffer.go'] },
+  { id:'linkedlist', label:'pkg/buffer/linkedlist',cat:'buffer',
+    desc:'Singly-linked list of byte slices for variable-length write bursts that exceed the ring-buffer capacity.',
+    files:['pkg/buffer/linkedlist/'] },
+
+  { id:'pool_bs',    label:'pkg/pool/byteslice',cat:'pool',
+    desc:'Lock-free byte-slice pool: 32 sync.Pool buckets covering capacities 1–2^31 (powers of two). Eliminates GC churn in hot paths.',
+    files:['pkg/pool/byteslice/byteslice.go'] },
+  { id:'pool_go',    label:'pkg/pool/goroutine',cat:'pool',
+    desc:'Goroutine pool wrapping panjf2000/ants. Runs async write callbacks and long-running user tasks without spawning unbounded goroutines.',
+    files:['pkg/pool/goroutine/'] },
+  { id:'pool_rb',    label:'pkg/pool/ringbuffer',cat:'pool',
+    desc:'Self-calibrating pool of RingBuffer objects. Tracks allocation sizes over time and adjusts the max-reuse threshold to match observed usage.',
+    files:['pkg/pool/ringbuffer/'] },
+  { id:'pool_bb',    label:'pkg/pool/bytebuffer',cat:'pool',
+    desc:'Pooled byte-buffer objects (valyala/bytebufferpool) for temporary assembly of outbound protocol frames.',
+    files:['pkg/pool/bytebuffer/'] },
+
+  { id:'queue',      label:'pkg/queue',         cat:'util',
+    desc:'Lock-free MPSC queue that schedules cross-goroutine tasks (async writes, Wake() calls) onto a specific event-loop without blocking.',
+    files:['pkg/queue/lock_free_queue.go'] },
+  { id:'logging',    label:'pkg/logging',       cat:'util',
+    desc:'Structured logging powered by go.uber.org/zap. Configurable level, rotating file output, and a no-op logger for zero overhead in tests.',
+    files:['pkg/logging/'] },
+  { id:'errors',     label:'pkg/errors',        cat:'util',
+    desc:'Sentinel error values: ErrEmptyEngine, ErrEngineShutdown, ErrUnsupportedProtocol, ErrNegativeSize, etc. Used throughout gnet for type-safe error checking.',
+    files:['pkg/errors/errors.go'] },
+  { id:'math',       label:'pkg/math',          cat:'util',
+    desc:'Fast power-of-two integer utilities: IsPowerOfTwo, CeilToPowerOfTwo, FloorToPowerOfTwo, ClosestPowerOfTwo. Used when sizing ring buffers.',
+    files:['pkg/math/math.go'] },
+  { id:'bs',         label:'pkg/bs',            cat:'util',
+    desc:'Zero-copy byte↔string conversions using unsafe.String / unsafe.Slice. The returned slice aliases the string — callers must never write to it.',
+    files:['pkg/bs/bs.go'] },
+
+  { id:'gfd',        label:'internal/gfd',      cat:'internal',
+    desc:'16-byte packed struct: eventloop index (1B) | matrix row (1B) | matrix column (2B) | monotonic sequence (4B) | fd (8B). Prevents ABA connection mix-ups.',
+    files:['internal/gfd/gfd.go'] },
+];
+
+// Edges derived from actual import statements
+const MOD_LINKS = [
+  // gnet core
+  {s:'gnet',      t:'engine',    r:'creates'},
+  {s:'gnet',      t:'gfd',       r:'uses'},
+  {s:'gnet',      t:'ring',      r:'uses'},
+  {s:'gnet',      t:'errors',    r:'uses'},
+  {s:'gnet',      t:'logging',   r:'uses'},
+  {s:'gnet',      t:'math',      r:'uses'},
+  // engine
+  {s:'engine',    t:'eventloop', r:'manages'},
+  {s:'engine',    t:'acceptor',  r:'starts'},
+  {s:'engine',    t:'listener',  r:'owns'},
+  {s:'engine',    t:'lb',        r:'owns'},
+  {s:'engine',    t:'errors',    r:'uses'},
+  {s:'engine',    t:'logging',   r:'uses'},
+  {s:'engine',    t:'netpoll',   r:'uses'},
+  {s:'engine',    t:'queue',     r:'uses'},
+  {s:'engine',    t:'socket',    r:'uses'},
+  // eventloop
+  {s:'eventloop', t:'conn',      r:'manages'},
+  {s:'eventloop', t:'errors',    r:'uses'},
+  {s:'eventloop', t:'pkgio',     r:'uses'},
+  {s:'eventloop', t:'logging',   r:'uses'},
+  {s:'eventloop', t:'netpoll',   r:'uses'},
+  {s:'eventloop', t:'pool_go',   r:'uses'},
+  {s:'eventloop', t:'queue',     r:'uses'},
+  {s:'eventloop', t:'socket',    r:'uses'},
+  // acceptor
+  {s:'acceptor',  t:'conn',      r:'creates'},
+  {s:'acceptor',  t:'errors',    r:'uses'},
+  {s:'acceptor',  t:'netpoll',   r:'uses'},
+  {s:'acceptor',  t:'queue',     r:'uses'},
+  {s:'acceptor',  t:'socket',    r:'uses'},
+  // connection
+  {s:'conn',      t:'gfd',       r:'uses'},
+  {s:'conn',      t:'bs',        r:'uses'},
+  {s:'conn',      t:'elastic',   r:'outbound'},
+  {s:'conn',      t:'errors',    r:'uses'},
+  {s:'conn',      t:'pkgio',     r:'uses'},
+  {s:'conn',      t:'netpoll',   r:'uses'},
+  {s:'conn',      t:'pool_bs',   r:'alloc'},
+  {s:'conn',      t:'queue',     r:'async'},
+  {s:'conn',      t:'socket',    r:'uses'},
+  // client
+  {s:'client',    t:'ring',      r:'uses'},
+  {s:'client',    t:'errors',    r:'uses'},
+  {s:'client',    t:'logging',   r:'uses'},
+  {s:'client',    t:'math',      r:'uses'},
+  {s:'client',    t:'netpoll',   r:'uses'},
+  {s:'client',    t:'queue',     r:'uses'},
+  {s:'client',    t:'socket',    r:'uses'},
+  // lb
+  {s:'lb',        t:'bs',        r:'hash'},
+  // buffers
+  {s:'elastic',   t:'ring',      r:'static'},
+  {s:'elastic',   t:'linkedlist',r:'overflow'},
+  {s:'ring',      t:'pool_bs',   r:'alloc'},
+  {s:'ring',      t:'math',      r:'uses'},
+  {s:'ring',      t:'bs',        r:'uses'},
+  {s:'pool_rb',   t:'ring',      r:'pools'},
+];
+
+// ── Flow diagram nodes (positioned manually, in px) ──────────────────
+const FLOW_CAT_COLOR = {
+  core:'#58a6ff', buffer:'#3fb950', os:'#f78166',
+  user:'#1abc9c', ext:'#8b949e',
+};
+
+const FLOW_NODES = [
+  {id:'client',  cat:'ext',    label:'TCP Client',              x:40,  y:230, w:120,h:46, desc:'Your application or any client opening a TCP/UDP/Unix socket connection to the gnet server.'},
+  {id:'kernel',  cat:'os',     label:'OS Kernel\n(epoll/kqueue)',x:40,  y:380, w:120,h:56, desc:'The OS I/O notification subsystem. Notifies gnet when a socket fd is readable/writable using epoll (Linux) or kqueue (macOS/BSD).'},
+  {id:'listener',cat:'core',   label:'Listener',                x:260, y:100, w:120,h:46, desc:'Binds the TCP/UDP/Unix address, sets SO_REUSEPORT etc., and registers the listening fd with the acceptor\'s poller.'},
+  {id:'acceptor',cat:'core',   label:'Acceptor',                x:260, y:230, w:120,h:46, desc:'Calls accept() on the listening fd to create new connection fds. Wraps each fd in a conn struct and queues it for the load balancer.'},
+  {id:'lb',      cat:'core',   label:'LoadBalancer',            x:260, y:370, w:120,h:46, desc:'Selects the target event-loop using RoundRobin, LeastConnections, or SourceAddrHash. The choice is atomic and lock-free.'},
+  {id:'el',      cat:'core',   label:'Event-Loop',              x:480, y:230, w:130,h:46, desc:'Single-goroutine reactor. Polls the poller, receives I/O-ready notifications, reads into the inbound buffer, fires callbacks, and flushes outbound data.'},
+  {id:'poller',  cat:'os',     label:'epoll / kqueue\n(Poller)', x:480, y:100, w:130,h:56, desc:'The OS I/O multiplexer monitored by the event-loop. Notifies when a connection fd is readable, writable, or has an error.'},
+  {id:'inbuf',   cat:'buffer', label:'Inbound\nRingBuffer',     x:480, y:390, w:130,h:56, desc:'Per-connection circular byte buffer. Holds bytes read from the socket. User reads via conn.Peek(n) or conn.Next(n). Size is always a power-of-two.'},
+  {id:'handler', cat:'user',   label:'EventHandler\n(your code)',x:720, y:230, w:145,h:56, desc:'The struct you implement: OnBoot, OnOpen, OnTraffic, OnClose, OnTick. Reads data from conn, applies your protocol, and calls conn.Write()/AsyncWrite().'},
+  {id:'outbuf',  cat:'buffer', label:'Outbound\nElasticBuffer', x:720, y:420, w:145,h:56, desc:'Auto-growing outbound buffer. A ring-buffer handles small bursts; a linked-list absorbs overflow. The event-loop drains it via writev().'},
+  {id:'resp',    cat:'ext',    label:'TCP Response',            x:960, y:230, w:130,h:46, desc:'Bytes flushed from the outbound buffer through the OS socket back to the client.'},
+];
+
+// step 0 = structural (dashed), step > 0 = numbered data-flow arrows
+const FLOW_EDGES = [
+  {s:'listener', t:'acceptor', step:0,  lbl:'fd',           offMid:{x:0,y:0}},
+  {s:'client',   t:'kernel',   step:1,  lbl:'① connect()',  offMid:{x:-30,y:0}},
+  {s:'kernel',   t:'acceptor', step:2,  lbl:'② accept()',   offMid:{x:0,y:0}},
+  {s:'acceptor', t:'lb',       step:3,  lbl:'③ pick loop',  offMid:{x:0,y:0}},
+  {s:'lb',       t:'el',       step:4,  lbl:'④ register',   offMid:{x:0,y:-20}},
+  {s:'poller',   t:'el',       step:0,  lbl:'notify',       offMid:{x:0,y:0}},
+  {s:'el',       t:'handler',  step:5,  lbl:'⑤ OnOpen()',   offMid:{x:0,y:-20}},
+  {s:'client',   t:'kernel',   step:6,  lbl:'⑥ send data',  offMid:{x:30,y:0}},
+  {s:'kernel',   t:'inbuf',    step:7,  lbl:'⑦ read()',     offMid:{x:-30,y:0}},
+  {s:'inbuf',    t:'el',       step:8,  lbl:'⑧ data ready', offMid:{x:0,y:0}},
+  {s:'el',       t:'handler',  step:9,  lbl:'⑨ OnTraffic()',offMid:{x:0,y:20}},
+  {s:'handler',  t:'outbuf',   step:10, lbl:'⑩ conn.Write()',offMid:{x:0,y:0}},
+  {s:'outbuf',   t:'resp',     step:11, lbl:'⑪ writev()',   offMid:{x:0,y:0}},
+  {s:'resp',     t:'client',   step:12, lbl:'⑫ reply',      offMid:{x:0,y:-40}},
+];
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let currentTab = 'modules';
+let svgSel, gRoot, zoomBeh;
+let flowEdgeG, flowOffX = 40, flowOffY = 40;
+
+// ═══════════════════════════════════════════════════════════════
+// BOOTSTRAP
+// ═══════════════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  buildLegend();
+  initSvg();
+  renderModules();
+});
+
+function buildLegend() {
+  const el = document.getElementById('legend');
+  for (const [key, val] of Object.entries(CAT)) {
+    const count = MODULES.filter(m => m.cat === key).length;
+    const row = document.createElement('div');
+    row.className = 'legend-row';
+    row.innerHTML = `<span class="legend-dot" style="background:${val.color}"></span>
+      <span>${val.label}</span>
+      <span class="legend-count">${count}</span>`;
+    el.appendChild(row);
+  }
+}
+
+function initSvg() {
+  svgSel = d3.select('#graph');
+  gRoot  = svgSel.append('g').attr('class','root');
+  zoomBeh = d3.zoom().scaleExtent([0.08, 4])
+    .on('zoom', e => gRoot.attr('transform', e.transform));
+  svgSel.call(zoomBeh);
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  ['modules','flow'].forEach(t => {
+    document.getElementById('tab-'+t).classList.toggle('active', t === tab);
+  });
+  document.getElementById('info-block').style.display = 'none';
+  gRoot.selectAll('*').remove();
+  if (tab === 'modules') renderModules();
+  else renderFlow();
+  setTimeout(resetView, 50);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MODULE DEPENDENCY GRAPH
+// ═══════════════════════════════════════════════════════════════
+function renderModules() {
+  const W = svgSel.node().clientWidth;
+  const H = svgSel.node().clientHeight;
+
+  const defs = gRoot.append('defs');
+  // One arrowhead per category colour
+  Object.entries(CAT).forEach(([key, val]) => {
+    defs.append('marker')
+      .attr('id', 'arr-'+key)
+      .attr('viewBox','0 -4 9 8').attr('refX',30).attr('refY',0)
+      .attr('markerWidth',6).attr('markerHeight',6).attr('orient','auto')
+      .append('path').attr('d','M0,-4L9,0L0,4').attr('fill', val.color+'99');
+  });
+
+  // Deep-copy nodes so D3 can mutate x/y
+  const nodes = MODULES.map(m => ({...m}));
+  const linkObjs = MOD_LINKS.map(l => ({
+    source: nodes.find(n=>n.id===l.s),
+    target: nodes.find(n=>n.id===l.t),
+    r: l.r,
+  })).filter(l => l.source && l.target);
+
+  const sim = d3.forceSimulation(nodes)
+    .force('link',  d3.forceLink(linkObjs).id(d=>d.id).distance(130).strength(0.4))
+    .force('charge',d3.forceManyBody().strength(-420))
+    .force('center',d3.forceCenter(W/2, H/2))
+    .force('collide',d3.forceCollide(52));
+
+  // Links
+  const linkG = gRoot.append('g');
+  const linkSel = linkG.selectAll('line').data(linkObjs).join('line')
+    .attr('stroke', d => CAT[d.source.cat].color + '55')
+    .attr('stroke-width', 1.4)
+    .attr('marker-end', d => `url(#arr-${d.source.cat})`);
+
+  // Link labels (hidden until zoom)
+  const linkLblSel = linkG.selectAll('text').data(linkObjs).join('text')
+    .attr('font-size', 9).attr('fill','#484f58').attr('text-anchor','middle')
+    .attr('pointer-events','none').text(d => d.r);
+
+  // Nodes
+  const nodeG = gRoot.append('g');
+  const nodeSel = nodeG.selectAll('g').data(nodes).join('g')
+    .attr('class','mod-node')
+    .style('cursor','pointer')
+    .call(d3.drag()
+      .on('start',(e,d) => { if(!e.active) sim.alphaTarget(.3).restart(); d.fx=d.x; d.fy=d.y; })
+      .on('drag', (e,d) => { d.fx=e.x; d.fy=e.y; })
+      .on('end',  (e,d) => { if(!e.active) sim.alphaTarget(0); d.fx=null; d.fy=null; }))
+    .on('click', (e,d) => { e.stopPropagation(); selectModule(d, nodeSel, linkSel); })
+    .on('mouseover',(e,d)=>tip(e, `<b>${d.label}</b><br>${d.desc.slice(0,90)}…`))
+    .on('mousemove',moveTip)
+    .on('mouseout', hideTip);
+
+  svgSel.on('click', () => clearSelection(nodeSel, linkSel));
+
+  const R = 26;
+  nodeSel.append('circle')
+    .attr('r', R)
+    .attr('fill',  d => CAT[d.cat].color + '18')
+    .attr('stroke',d => CAT[d.cat].color)
+    .attr('stroke-width', 2);
+
+  // Short label inside circle
+  nodeSel.append('text')
+    .attr('text-anchor','middle').attr('dominant-baseline','middle')
+    .attr('font-size', 8.5).attr('font-weight','700').attr('pointer-events','none')
+    .attr('fill', d => CAT[d.cat].color)
+    .text(d => shortLabel(d.label));
+
+  // Full label below
+  nodeSel.append('text')
+    .attr('text-anchor','middle').attr('y', R+13)
+    .attr('font-size', 10).attr('fill','#8b949e').attr('pointer-events','none')
+    .text(d => d.label.replace('pkg/','').replace('internal/',''));
+
+  sim.on('tick', () => {
+    linkSel
+      .attr('x1',d=>d.source.x).attr('y1',d=>d.source.y)
+      .attr('x2',d=>d.target.x).attr('y2',d=>d.target.y);
+    linkLblSel
+      .attr('x',d=>(d.source.x+d.target.x)/2)
+      .attr('y',d=>(d.source.y+d.target.y)/2-5);
+    nodeSel.attr('transform',d=>`translate(${d.x},${d.y})`);
+  });
+}
+
+function shortLabel(s) {
+  const last = s.split('/').pop();
+  if (last.length <= 9) return last;
+  return last.slice(0,8)+'…';
+}
+
+function selectModule(d, nodeSel, linkSel) {
+  const connected = new Set([d.id]);
+  MOD_LINKS.forEach(l => { if(l.s===d.id) connected.add(l.t); if(l.t===d.id) connected.add(l.s); });
+  const inLinks = new Set(MOD_LINKS.filter(l=>l.s===d.id||l.t===d.id).map((_,i)=>i));
+
+  nodeSel
+    .attr('opacity', n => connected.has(n.id) ? 1 : 0.15)
+    .select('circle').attr('stroke-width', n => n.id===d.id ? 3 : 2);
+  linkSel.attr('opacity', (_,i) => inLinks.has(i) ? 0.9 : 0.05);
+
+  const cat = CAT[d.cat];
+  const deps = MOD_LINKS.filter(l=>l.s===d.id).map(l=>l.t);
+  const revs = MOD_LINKS.filter(l=>l.t===d.id).map(l=>l.s);
+
+  document.getElementById('info-block').style.display = 'block';
+  document.getElementById('info-panel').innerHTML = `
+    <div class="info-name">${d.label}</div>
+    <span class="info-cat" style="background:${cat.color}22;color:${cat.color};border:1px solid ${cat.color}44">${cat.label}</span>
+    <div class="info-desc">${d.desc}</div>
+    <div class="info-files">${d.files.map(f=>`<span class="file-tag">${f}</span>`).join('')}</div>
+    ${deps.length ? `<div class="info-deps"><h4>Imports</h4>${deps.map(id=>{const m=MODULES.find(x=>x.id===id);return`<span class="dep-chip" style="border-color:${CAT[m.cat].color}44">${m.label.replace('pkg/','').replace('internal/','')}</span>`}).join('')}</div>` : ''}
+    ${revs.length ? `<div class="info-deps"><h4>Imported by</h4>${revs.map(id=>{const m=MODULES.find(x=>x.id===id);return`<span class="dep-chip" style="border-color:${CAT[m.cat].color}44">${m.label.replace('pkg/','').replace('internal/','')}</span>`}).join('')}</div>` : ''}
+  `;
+}
+
+function clearSelection(nodeSel, linkSel) {
+  nodeSel.attr('opacity',1).select('circle').attr('stroke-width',2);
+  linkSel.attr('opacity',1);
+  document.getElementById('info-block').style.display='none';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// REQUEST FLOW DIAGRAM
+// ═══════════════════════════════════════════════════════════════
+function renderFlow() {
+  const defs = gRoot.append('defs');
+  ['arr-flow','arr-struct'].forEach((id,i) => {
+    defs.append('marker').attr('id',id)
+      .attr('viewBox','0 -4 9 8').attr('refX',8).attr('refY',0)
+      .attr('markerWidth',6).attr('markerHeight',6).attr('orient','auto')
+      .append('path').attr('d','M0,-4L9,0L0,4')
+      .attr('fill', i===0 ? '#58a6ff' : '#30363d');
+  });
+
+  flowEdgeG = gRoot.append('g').attr('class','flow-edges');
+  const nodeG  = gRoot.append('g').attr('class','flow-nodes');
+
+  drawFlowEdges();
+
+  const nodeData = FLOW_NODES.map(n => ({...n}));
+
+  const nodeGrps = nodeG.selectAll('g').data(nodeData).join('g')
+    .attr('class','flow-node')
+    .style('cursor','grab')
+    .attr('transform', d => `translate(${d.x+flowOffX},${d.y+flowOffY})`)
+    .call(d3.drag()
+      .on('start', function(){ d3.select(this).style('cursor','grabbing'); })
+      .on('drag',  function(e,d){
+        d.x += e.dx; d.y += e.dy;
+        d3.select(this).attr('transform',`translate(${d.x+flowOffX},${d.y+flowOffY})`);
+        syncFlowEdges(nodeData);
+      })
+      .on('end',   function(){ d3.select(this).style('cursor','grab'); }))
+    .on('click', (e,d) => { e.stopPropagation(); showFlowInfo(d); })
+    .on('mouseover',(e,d)=>tip(e,`<b>${d.label.replace('\n',' ')}</b><br>${d.desc.slice(0,100)}…`))
+    .on('mousemove',moveTip)
+    .on('mouseout', hideTip);
+
+  // Rect
+  nodeGrps.append('rect')
+    .attr('width',d=>d.w).attr('height',d=>d.h)
+    .attr('rx',9).attr('ry',9)
+    .attr('fill', d => (FLOW_CAT_COLOR[d.cat]||'#8b949e')+'22')
+    .attr('stroke',d => FLOW_CAT_COLOR[d.cat]||'#8b949e')
+    .attr('stroke-width',2);
+
+  // Label lines
+  nodeGrps.each(function(d){
+    const g = d3.select(this);
+    const lines = d.label.split('\n');
+    lines.forEach((line, i) => {
+      g.append('text')
+        .attr('x', d.w/2).attr('y', d.h/2 + (i-(lines.length-1)/2)*16)
+        .attr('text-anchor','middle').attr('dominant-baseline','middle')
+        .attr('font-size', 11.5).attr('font-weight','700').attr('pointer-events','none')
+        .attr('fill', FLOW_CAT_COLOR[d.cat]||'#8b949e')
+        .text(line);
+    });
+  });
+
+  document.getElementById('hint-bar').textContent =
+    'Drag any component to rearrange · Steps ①–⑫ show the full request lifecycle';
+}
+
+function edgePts(sn, tn, offMid) {
+  const sx = sn.x + flowOffX + sn.w/2, sy = sn.y + flowOffY + sn.h/2;
+  const tx = tn.x + flowOffX + tn.w/2, ty = tn.y + flowOffY + tn.h/2;
+  const dx = tx-sx, dy = ty-sy, len = Math.hypot(dx,dy)||1;
+  const ux = dx/len, uy = dy/len;
+  // source boundary
+  const t1 = Math.min(sn.w/2/Math.max(Math.abs(ux),.001), sn.h/2/Math.max(Math.abs(uy),.001));
+  const p1x = sx+ux*t1, p1y = sy+uy*t1;
+  // target boundary
+  const t2 = Math.min(tn.w/2/Math.max(Math.abs(ux),.001), tn.h/2/Math.max(Math.abs(uy),.001));
+  const p2x = tx-ux*t2, p2y = ty-uy*t2;
+  // midpoint + perpendicular offset for parallel edges
+  const mx = (p1x+p2x)/2 + (offMid?.x||0);
+  const my = (p1y+p2y)/2 + (offMid?.y||0);
+  return {p1x,p1y,mx,my,p2x,p2y};
+}
+
+function drawFlowEdges(nodeData) {
+  const data = nodeData || FLOW_NODES;
+  flowEdgeG.selectAll('*').remove();
+  FLOW_EDGES.forEach(e => {
+    const sn = data.find(n=>n.id===e.s), tn = data.find(n=>n.id===e.t);
+    if(!sn||!tn) return;
+    const {p1x,p1y,mx,my,p2x,p2y} = edgePts(sn,tn,e.offMid);
+    const isFlow = e.step > 0;
+    const pathD = `M${p1x},${p1y} Q${mx},${my} ${p2x},${p2y}`;
+
+    flowEdgeG.append('path')
+      .attr('d', pathD).attr('fill','none')
+      .attr('stroke', isFlow ? '#58a6ff' : '#30363d')
+      .attr('stroke-width', isFlow ? 1.8 : 1.2)
+      .attr('stroke-dasharray', isFlow ? 'none' : '5,3')
+      .attr('marker-end', `url(#${isFlow?'arr-flow':'arr-struct'})`);
+
+    flowEdgeG.append('text')
+      .attr('x',mx).attr('y',my-7)
+      .attr('text-anchor','middle').attr('font-size', isFlow?11:10)
+      .attr('font-weight', isFlow?'600':'400')
+      .attr('fill', isFlow?'#e6edf3':'#484f58').attr('pointer-events','none')
+      .text(e.lbl);
+  });
+}
+
+function syncFlowEdges(nodeData) { drawFlowEdges(nodeData); }
+
+function showFlowInfo(d) {
+  const color = FLOW_CAT_COLOR[d.cat] || '#8b949e';
+  document.getElementById('info-block').style.display = 'block';
+  document.getElementById('info-panel').innerHTML = `
+    <div class="info-name">${d.label.replace('\n',' ')}</div>
+    <span class="info-cat" style="background:${color}22;color:${color};border:1px solid ${color}44">${d.cat}</span>
+    <div class="info-desc" style="margin-top:8px">${d.desc}</div>
+  `;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+function tip(event, html) {
+  const t = document.getElementById('tooltip');
+  t.innerHTML = html; t.style.opacity='1'; moveTip(event);
+}
+function moveTip(event) {
+  const t = document.getElementById('tooltip');
+  const r = document.querySelector('.graph-area').getBoundingClientRect();
+  let x = event.clientX - r.left + 14;
+  let y = event.clientY - r.top  + 14;
+  if (x + 220 > r.width)  x -= 235;
+  if (y + 120 > r.height) y -= 130;
+  t.style.left = x+'px'; t.style.top = y+'px';
+}
+function hideTip() { document.getElementById('tooltip').style.opacity='0'; }
+
+// ═══════════════════════════════════════════════════════════════
+// ZOOM / PAN
+// ═══════════════════════════════════════════════════════════════
+function zoomIn()  { svgSel.transition().duration(250).call(zoomBeh.scaleBy, 1.35); }
+function zoomOut() { svgSel.transition().duration(250).call(zoomBeh.scaleBy, 0.75); }
+
+function resetView() {
+  if (currentTab === 'modules') {
+    svgSel.transition().duration(400)
+      .call(zoomBeh.transform, d3.zoomIdentity.translate(0,0).scale(1));
+  } else {
+    // fit flow nodes
+    const W = svgSel.node().clientWidth;
+    const H = svgSel.node().clientHeight;
+    const xs = FLOW_NODES.map(n=>n.x+flowOffX);
+    const ys = FLOW_NODES.map(n=>n.y+flowOffY);
+    const ws = FLOW_NODES.map(n=>n.x+flowOffX+n.w);
+    const hs = FLOW_NODES.map(n=>n.y+flowOffY+n.h);
+    const minX=Math.min(...xs), minY=Math.min(...ys);
+    const maxX=Math.max(...ws), maxY=Math.max(...hs);
+    const contentW = maxX-minX+80, contentH = maxY-minY+80;
+    const scale = Math.min(W/contentW, H/contentH, 1);
+    const tx = (W - contentW*scale)/2 - minX*scale + 40*scale;
+    const ty = (H - contentH*scale)/2 - minY*scale + 40*scale;
+    svgSel.transition().duration(400)
+      .call(zoomBeh.transform, d3.zoomIdentity.translate(tx,ty).scale(scale));
+  }
+}
+</script>
+</body>
+</html>
